@@ -1,0 +1,57 @@
+name: Scheduled private research
+on:
+  schedule:
+    - cron: '17 10,12 * * 1-5'
+  workflow_dispatch:
+    inputs:
+      train:
+        description: Fit and validate candidate models
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: private-research-publisher
+  cancel-in-progress: false
+jobs:
+  update:
+    if: ${{ vars.ENABLE_RESEARCH_JOBS == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      WORKER_URL: ${{ vars.WORKER_URL }}
+      JOB_TOKEN: ${{ secrets.JOB_TOKEN }}
+      FEED_URL: ${{ secrets.FEED_URL }}
+      FEED_INTERVALS: ${{ vars.FEED_INTERVALS || '1d' }}
+      NSE_CALENDAR_JSON: ${{ vars.NSE_CALENDAR_JSON }}
+      INDICATORS_JSON: ${{ vars.INDICATORS_JSON }}
+      VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
+      VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}
+      TRAIN: ${{ github.event_name == 'schedule' || inputs.train }}
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Collect, compute, notify and publish
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p data
+          args=(--cloud)
+          if [[ -n "$NSE_CALENDAR_JSON" ]]; then
+            printf '%s' "$NSE_CALENDAR_JSON" > data/calendar.json
+            args+=(--calendar data/calendar.json)
+          fi
+          if [[ -n "$INDICATORS_JSON" ]]; then
+            printf '%s' "$INDICATORS_JSON" > data/indicators.json
+            args+=(--indicators data/indicators.json)
+          fi
+          if [[ "$TRAIN" != "true" ]]; then
+            args+=(--no-train)
+          fi
+          python -m nifty.job "${args[@]}"

@@ -1,0 +1,9 @@
+__pycache__/
+.pytest_cache/
+.venv/
+.env
+data/
+node_modules/
+.wrangler/
+*.sqlite*
+wrangler.toml
