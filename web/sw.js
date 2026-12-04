@@ -1,4 +1,4 @@
-const cacheName = "nifty-shell-v1";
+const cacheName = "nifty-shell-v2";
 const shell = ["/", "/styles.css", "/app.js", "/chart.js", "/manifest.webmanifest", "/icon-192.png", "/icon-512.png"];
 self.addEventListener("install", event => event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(shell))));
 self.addEventListener("activate", event => event.waitUntil((async () => {

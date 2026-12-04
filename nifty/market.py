@@ -102,12 +102,17 @@ def parse(raw: str, interval: str, calendar: Calendar, now: datetime) -> list[Ba
     if interval not in (*MINUTES, "1d"):
         raise ValueError("Import daily or provider-defined intraday candles")
     reader = csv.DictReader(io.StringIO(raw))
-    columns = {column.strip().lower(): column for column in (reader.fieldnames or [])}
+    headers = reader.fieldnames or []
+    columns = {column.strip().lower(): column for column in headers}
+    if len(columns) != len(headers):
+        raise ValueError("CSV contains duplicate column names")
     date_key = next((columns[key] for key in ("timestamp", "date", "historicaldate") if key in columns), None)
     if date_key is None or not {"open", "high", "low", "close"}.issubset(columns):
         raise ValueError("CSV requires timestamp/date and OHLC columns")
     bars: dict[datetime, Bar] = {}
     for row in reader:
+        if None in row or any(value is None for value in row.values()):
+            raise ValueError(f"CSV row {reader.line_num} has the wrong column count")
         stamp = row[date_key].strip()
         try:
             ts = datetime.fromisoformat(stamp)

@@ -20,3 +20,13 @@ Run the test commands in the README. The Chromium check uses Playwright and a lo
 ```sh
 BROWSER_URL=http://127.0.0.1:3000 python tests/browser_smoke.py
 ```
+
+## Deployment-readiness follow-up
+Latest result: 24 Python tests and 3 Worker unit tests passed.
+
+- Wrangler 4.171.0 completed a deployment dry run with static assets, KV, and rate-limit bindings. It did not create any remote resources.
+- A local Wrangler integration ran the scheduler twice against actual local KV. It verified private API access, SQLite restoration, snapshot updates, and a directional percentage alert in the in-app history. Test candles were fixtures.
+- Added regression tests for malformed CSVs, official holiday and between-session freshness behavior, and detection of alert conditions on bars collected between runs.
+- Re-ran Chromium mobile and desktop checks for the PWA and paper portfolio.
+
+To reproduce the local Worker integration, start an isolated `wrangler dev --local` on port 3013 using the example configuration and a local-only test KV namespace ID. Set its reader and publisher secrets to distinct test values at least 32 characters long. Supply the same values through `WORKER_SMOKE_READER` and `WORKER_SMOKE_PUBLISHER` and run `python -m tests.worker_smoke`. The test writes fixtures. Use fresh isolated Wrangler state.

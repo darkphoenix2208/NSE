@@ -22,3 +22,17 @@
 2. Validate confirmed predictive value and multiple testing on frozen licensed historical periods. Preserve one untouched final sample and run forward paper-only monitoring.
 3. Add durable alert outbox acknowledgements, storage retention and archival, and automated on-device push acceptance checks.
 4. Add formal changepoint calibration and regime stability tests. Evaluate neural models only when data and measured resource budgets justify the experiment.
+
+## Deployment-readiness follow-up
+
+- Added the 2026 NSE cash-market calendar and its January 15 amendment. Closed-session candles now distinguish between historical and missing session closes.
+- Added directional percentage alerts, scanning across newly collected observations, an overdue-scheduler indicator, and model cache invalidation on dependency or engine changes.
+- Wrangler dry run and local KV publish/restore/alert integration passed. The Cloud runtime has no authenticated Cloudflare deployment account. GitHub still cannot see or write the intended repository.
+
+## Launch checks requiring external access
+
+1. Create the private GitHub repository and grant the connected GitHub integration write access. Push the local history.
+2. Authenticate an existing Cloudflare account with Workers Free. Create the KV namespace and deploy the Worker with the app's documented secrets.
+3. Import authorized NIFTY 50 history. Configure an authorized compatible feed for unattended updates, or use manual imports for historical research.
+4. Enable the scheduler with paid overages blocked, run one update, and verify a scheduled run and real Web Push on the intended phone.
+5. Record genuine holdout results and any intervals the selected provider cannot supply. Refresh the calendar for the next trading year.

@@ -3,7 +3,7 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest.mock import Mock, patch
 from urllib.error import URLError
@@ -18,7 +18,7 @@ from nifty.backtest import simulate
 from nifty.market import Calendar, CSVProvider, IST, Store, parse
 from nifty.model import experiment, features, partitions
 from nifty.quant import block_means, diagnostics, quant_series
-from nifty.research import build, freshness, with_outcomes
+from nifty.research import build, freshness, load_calendar, with_outcomes
 from nifty.technical import indicators, validate_config, wilder
 
 NOW = datetime(2026, 11, 11, 13, tzinfo=timezone.utc)
@@ -45,6 +45,12 @@ class MarketTests(unittest.TestCase):
                 parse(csv, "1d", Calendar(), NOW)
         with self.assertRaises(ValueError):
             parse(CSV,"1d",Calendar(frozenset({date(2026,11,9)})),NOW)
+
+    def test_malformed_csv_reports_a_validation_error(self):
+        for bad in (CSV.rstrip().rsplit(",", 1)[0], CSV.rstrip() + ",extra",
+                    CSV.replace("Open,High", "Open,Open")):
+            with self.subTest(csv=bad), self.assertRaises(ValueError):
+                parse(bad, "1d", Calendar(), NOW)
 
     def test_intraday_session_and_alignment(self):
         header = "timestamp,open,high,low,close\n"
@@ -105,6 +111,20 @@ class MarketTests(unittest.TestCase):
         calendar = Calendar(frozenset({date(2026,11,11)}),2026)
         stamp = datetime(2026,11,10,15,30,tzinfo=IST)
         self.assertEqual(freshness("1d",stamp,NOW,calendar),"historical")
+
+    def test_bundled_nse_calendar_and_completed_close(self):
+        calendar = load_calendar(None)
+        self.assertEqual(calendar.coverage_year, 2026)
+        self.assertFalse(calendar.session(date(2026, 1, 15)))
+        self.assertFalse(calendar.session(date(2026, 12, 25)))
+        self.assertTrue(calendar.session(date(2026, 12, 24)))
+        close = datetime(2026, 12, 24, 15, 30, tzinfo=IST)
+        weekend = datetime(2026, 12, 26, 16, tzinfo=IST)
+        self.assertEqual(freshness("5m", close, weekend, calendar), "historical")
+        self.assertEqual(freshness("5m", close-timedelta(minutes=5), weekend, calendar), "stale")
+        next_session = datetime(2026, 12, 28, 10, tzinfo=IST)
+        self.assertEqual(freshness("5m", close, next_session, calendar), "stale")
+        self.assertEqual(freshness("5m", next_session-timedelta(minutes=5), next_session, calendar), "delayed")
 
 
 class ResearchTests(unittest.TestCase):
@@ -220,6 +240,19 @@ class AlertTests(unittest.TestCase):
                         send.side_effect = error
                     self.assertEqual(deliver(subscription,event),expected)
                 self.assertEqual(send.call_args.kwargs["ttl"],1800)
+
+    def test_alert_scans_new_bars_and_excludes_previous_observations(self):
+        times = [(NOW+timedelta(minutes=i)).isoformat() for i in range(4)]
+        bars = [dict(timestamp=ts,close=value,anomaly_score=score)
+                for ts,value,score in zip(times,[98,105,97,98],[0,3,-4,0])]
+        prior = {"intervals":{"1d":{"signal":{"timestamp":times[0]}}}}
+        update = {"generated_at":times[3],"intervals":{"1d":{"signal":{"timestamp":times[3]},"bars":bars}}}
+        self.assertEqual(events(prior,update,self.rule)["observation"],times[2])
+        for kind, timestamp in (("percent_up",times[1]),("percent_down",times[2]),("volatility",times[2])):
+            rule = dict(self.rule,kind=kind,value=2)
+            self.assertEqual(events(prior,update,rule)["observation"],timestamp)
+        prior["intervals"]["1d"]["signal"]["timestamp"] = times[2]
+        self.assertIsNone(events(prior,update,self.rule))
 
     def test_provider_failure_transitions(self):
         rule = dict(self.rule,kind="failure")

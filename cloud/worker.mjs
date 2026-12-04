@@ -1,5 +1,5 @@
 const intervals = ["1m", "5m", "15m", "30m", "1h", "1d", "1w", "1mo"];
-const kinds = ["threshold", "percent", "volatility", "signal", "regime", "trend", "failure", "stale"];
+const kinds = ["threshold", "percent", "percent_up", "percent_down", "volatility", "signal", "regime", "trend", "failure", "stale"];
 const hosts = new Set(["fcm.googleapis.com", "updates.push.services.mozilla.com", "web.push.apple.com", "notify.windows.com"]);
 const deviceId = "[a-f0-9]{32}";
 const maxState = 24 * 1024 ** 2;
@@ -43,7 +43,7 @@ export function settings(raw) {
     const {id, kind, interval, value, cooldown} = rule;
     if (!/^[a-f0-9]{32}$/.test(id) || ids.has(id) || !kinds.includes(kind) || !intervals.includes(interval) ||
         !Number.isInteger(cooldown) || cooldown < 5 || cooldown > 10080) throw Error("Invalid alert rule");
-    if (["threshold", "percent", "volatility"].includes(kind) &&
+    if (["threshold", "percent", "percent_up", "percent_down", "volatility"].includes(kind) &&
         (!Number.isFinite(value) || value <= 0 || value > 1e8)) throw Error("Invalid alert threshold");
     ids.add(id);
     return {id, kind, interval, value, cooldown};

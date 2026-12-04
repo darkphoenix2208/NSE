@@ -4,7 +4,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 import pandas as pd
@@ -15,7 +16,17 @@ from .model import experiment, features
 from .quant import diagnostics, quant_series
 from .technical import indicators
 
-ENGINE_VERSION = "1.0.0"
+ENGINE_VERSION = "1.1.0"
+
+
+def model_environment():
+    versions = [ENGINE_VERSION]
+    for package in ("numpy", "pandas", "scikit-learn", "xgboost-cpu", "xgboost", "lightgbm", "hmmlearn"):
+        try:
+            versions.append(f"{package}={version(package)}")
+        except PackageNotFoundError:
+            continue
+    return "|".join(versions)
 
 
 def finite(value):
@@ -31,7 +42,13 @@ def finite(value):
 def freshness(interval, stamp, now, calendar):
     if interval in MINUTES:
         local = now.astimezone(IST)
-        return "stale" if local-stamp > timedelta(minutes=max(30, MINUTES[interval]*2)) else "delayed"
+        period = MINUTES[interval]
+        if calendar.session(local.date()) and time(9, 15) <= local.time() < time(15, 30):
+            grace = timedelta(minutes=max(30, period*2))
+            if local - datetime.combine(local.date(), time(9, 15), IST) > grace:
+                return "stale" if local-stamp > grace else "delayed"
+            return "stale" if stamp < calendar.latest_close(now) else "delayed"
+        return "stale" if stamp < calendar.latest_close(now) else "historical"
     if interval == "1d":
         return "stale" if stamp < calendar.latest_close(now) else "historical"
     suffix = "W-FRI" if interval == "1w" else "M"
@@ -71,6 +88,7 @@ def build(store: Store, calendar: Calendar, now: datetime, failures=None, train=
           indicator_config=None, track_signals=True):
     results = {}
     previous = previous or {}
+    runtime = model_environment()
     for interval in INTERVALS:
         bars = store.frame(interval, calendar, now)
         if bars.empty:
@@ -83,7 +101,8 @@ def build(store: Store, calendar: Calendar, now: datetime, failures=None, train=
         identity = hashlib.sha256(repr(sorted((indicator_config or {}).items())).encode() +
                                   pd.util.hash_pandas_object(bars).values.tobytes()).hexdigest()[:16]
         old = previous.get("intervals", {}).get(interval, {})
-        if old.get("data_version") == identity and old.get("model", {}).get("status") != "training not run":
+        if (old.get("data_version") == identity and old.get("model_environment") == runtime
+                and old.get("model", {}).get("status") != "training not run"):
             model = old["model"]
         elif train:
             model = experiment(bars, features(bars, ta, quant))
@@ -93,9 +112,9 @@ def build(store: Store, calendar: Calendar, now: datetime, failures=None, train=
         latest_quant = finite(quant.iloc[-1].to_dict())
         model_up = model.get("probability_up")
         votes = {}
-        if latest_ta["trend"] is not None:
+        if latest_ta["trend"] not in (None, 0):
             votes["technical trend"] = 1 if latest_ta["trend"] > 0 else -1
-        if latest_quant["momentum"] is not None:
+        if latest_quant["momentum"] not in (None, 0):
             votes["quantitative momentum"] = 1 if latest_quant["momentum"] > 0 else -1
         if model_up is not None and abs(model_up-.5) >= .1:
             votes["validated model"] = 1 if model_up > .5 else -1
@@ -142,10 +161,12 @@ def build(store: Store, calendar: Calendar, now: datetime, failures=None, train=
         chart = [
             {"timestamp": ts.isoformat(), **row.to_dict(), "sma": ta.sma.loc[ts], "ema": ta.ema.loc[ts],
              "bb_upper": ta.bb_upper.loc[ts], "bb_lower": ta.bb_lower.loc[ts],
-             "supertrend": ta.supertrend.loc[ts], "regime": quant.regime.loc[ts]}
-            for ts, row in bars.tail(360).iterrows()
+             "supertrend": ta.supertrend.loc[ts], "regime": quant.regime.loc[ts],
+             "anomaly_score": quant.anomaly_score.loc[ts]}
+            for ts, row in bars.tail(800).iterrows()
         ]
         results[interval] = {"status": fresh, "data_version": identity, "sample_size": len(bars),
+                             "model_environment": runtime,
                              "source": str(bars.source.iloc[-1]), "bars": chart, "signal": signal,
                              "history": with_outcomes(store.history(interval), bars), "model": model, "backtests": tests,
                              "diagnostics": diagnostics(quant)}
@@ -159,7 +180,7 @@ def build(store: Store, calendar: Calendar, now: datetime, failures=None, train=
 
 def load_calendar(path: Path | None):
     if path is None:
-        return Calendar()
+        path = Path(__file__).with_name("holidays-2026.json")
     from datetime import date
     raw = json.loads(path.read_text())
     current = frozenset(date.fromisoformat(day) for day in raw["holidays"])

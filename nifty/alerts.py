@@ -20,20 +20,36 @@ def events(old, new, rule):
     after = new.get("intervals", {}).get(interval, {})
     a, b = before.get("signal", {}), after.get("signal", {})
     kind, threshold = rule["kind"], rule.get("value") or 0
-    closes = [bar["close"] for bar in after.get("bars", [])]
     msg = None
-    same = a.get("timestamp") == b.get("timestamp")
-    if kind == "threshold" and len(closes) >= 2 and not same:
-        if (closes[-2] < threshold <= closes[-1]) or (closes[-2] > threshold >= closes[-1]):
-            msg = f"Index crossed {threshold:g} points."
-    elif kind == "percent" and len(closes) >= 2 and not same:
-        move = 100*(closes[-1]/closes[-2]-1)
-        if abs(move) >= threshold:
-            msg = f"Index moved {move:+.2f}% in one bar."
-    elif kind == "volatility" and b and not same:
-        score = b["quantitative"].get("anomaly_score")
-        if score is not None and abs(score) >= threshold:
-            msg = f"Bar return anomaly score {score:+.2f}."
+    observation = b.get("timestamp")
+    same = a.get("timestamp") == observation
+    if kind in {"threshold", "percent", "percent_up", "percent_down", "volatility"} and b and not same:
+        bars = after.get("bars", [])
+        previous = datetime.fromisoformat(a["timestamp"]) if a.get("timestamp") else None
+        pairs = zip(bars, bars[1:])
+        for prior, current in reversed(list(pairs)):
+            current_stamp = current.get("timestamp") or observation
+            if previous and datetime.fromisoformat(current_stamp) <= previous:
+                break
+            close, earlier = current["close"], prior["close"]
+            move = 100 * (close / earlier - 1)
+            if kind == "threshold" and (earlier < threshold <= close or earlier > threshold >= close):
+                msg = f"Index crossed {threshold:g} points."
+            elif ((kind == "percent" and abs(move) >= threshold) or
+                  (kind == "percent_up" and move >= threshold) or
+                  (kind == "percent_down" and move <= -threshold)):
+                msg = f"Index moved {move:+.2f}% in one bar."
+            elif kind == "volatility":
+                score = current.get("anomaly_score")
+                if score is None and current_stamp == observation:
+                    score = b["quantitative"].get("anomaly_score")
+                if score is not None and abs(score) >= threshold:
+                    msg = f"Bar return anomaly score {score:+.2f}."
+            if msg:
+                observation = current_stamp
+                break
+            if previous is None:
+                break
     elif kind == "signal" and b and b["state"] != a.get("state") and b["state"] != "INSUFFICIENT EVIDENCE":
         msg = b["state"]
     elif kind in {"trend", "regime"} and a and b:
@@ -53,10 +69,11 @@ def events(old, new, rule):
     if not msg:
         return None
     timestamp = new["generated_at"]
-    identity = b.get("timestamp") if kind in {"threshold", "percent", "volatility", "signal", "trend", "regime"} else old.get("generated_at")
+    identity = old.get("generated_at") if kind in {"failure", "stale"} else observation
     key = [rule["id"], interval, identity, msg]
     return {"id": hashlib.sha256(json.dumps(key).encode()).hexdigest()[:24],
             "rule": rule["id"], "body": msg, "time": timestamp, "interval": interval,
+            "observation": observation if kind not in {"failure", "stale"} else None,
             "url": f"/?interval={interval}#{'health' if kind in {'failure', 'stale'} else 'overview'}",
             "attempts": 0, "delivery": "pending"}
 
@@ -74,7 +91,7 @@ def advance(old, snapshot, rules, history, subscription, send, now: datetime):
         history.insert(0, event)
         known.add(event["id"])
     budget = 3
-    for event in history[:100]:
+    for event in reversed(history[:100]):
         if event["delivery"] != "pending":
             continue
         if not subscription:

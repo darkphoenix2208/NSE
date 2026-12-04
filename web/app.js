@@ -2,7 +2,7 @@ import {chart} from "./chart.js";
 
 const $ = id => document.getElementById(id);
 const intervals = {"1m":"1m","5m":"5m","15m":"15m","30m":"30m","1h":"1H","1d":"1D","1w":"1W","1mo":"1M"};
-const labels = {threshold:"Price crossing",percent:"Percentage move",volatility:"Return anomaly",
+const labels = {threshold:"Price crossing",percent:"Percentage move",percent_up:"Percentage increase",percent_down:"Percentage decrease",volatility:"Return anomaly",
   signal:"Paper signal",regime:"Regime change",trend:"Trend change",failure:"Provider failure",stale:"Stale data"};
 const number = new Intl.NumberFormat("en-IN",{maximumFractionDigits: 2});
 const asDate = new Intl.DateTimeFormat("en-IN",{timeZone:"Asia/Kolkata",dateStyle:"medium",timeStyle:"short"});
@@ -83,11 +83,27 @@ const draw = chart($("chart"),$("hover"),() => ({bars:getInterval().bars,overlay
 $("overlay").addEventListener("change",draw);
 $("window-size").addEventListener("input",draw);
 
+function lastExpectedRun(now) {
+  // A weekday run is considered missing once it is four hours past its scheduled time.
+  const cutoff = new Date(now - 4*60*60*1000);
+  for (let day = 0; day < 4; day++) {
+    if (cutoff.getUTCDay() >= 1 && cutoff.getUTCDay() <= 5) {
+      for (const hour of [12,10]) {
+        const scheduled = Date.UTC(cutoff.getUTCFullYear(),cutoff.getUTCMonth(),cutoff.getUTCDate(),hour,17);
+        if (scheduled <= cutoff.getTime()) return scheduled;
+      }
+    }
+    cutoff.setUTCHours(23,59,59,999);
+    cutoff.setUTCDate(cutoff.getUTCDate()-1);
+  }
+  return 0;
+}
+
 function render() {
   const data = getInterval(), signal = data.signal, model = data.model || {};
   const bars = data.bars, last = bars.at(-1);
-  const age = snapshot.generated_at ? Date.now()-Date.parse(snapshot.generated_at) : 0;
-  const oldSnapshot = age > 5*86400000;
+  const oldSnapshot = config.mode === "cloud" && !!snapshot.generated_at &&
+    Date.parse(snapshot.generated_at) < lastExpectedRun(Date.now());
   const source = oldSnapshot && last ? "stale snapshot" : data.status;
   text("freshness",source);
   text("index-value",format(last?.close));
@@ -118,6 +134,7 @@ function render() {
     precision:percent(model.precision), recall:percent(model.recall), accuracy:percent(model.accuracy),
     mean_probability_shift:percent(model.drift_probability_shift), model_version:model.version,
   });
+  if (oldSnapshot) $("model-evidence").prepend(elem("p","Scheduled update overdue. Results below are from the last published snapshot."));
   for (const [name,value] of [["Up probability",model.probability_up],["Uncertainty",model.uncertainty]]) {
     if (value == null) continue;
     const bar = elem("progress",null,"bar"); bar.value = value; bar.max = 1;
@@ -146,6 +163,7 @@ function render() {
     }));
   metrics("health-metrics",{
     mode:config.mode || "Unavailable", generated:when(snapshot.generated_at),
+    snapshot_health:oldSnapshot ? "Scheduled update overdue" : undefined,
     calendar_year:snapshot.calendar_year, failed_intervals:Object.keys(snapshot.failures || {}).join(", ") || "None in last snapshot",
     scheduler:config.mode==="cloud" ? "Best effort · 15:47 and 17:47 IST weekdays" : "Local import",
   });
@@ -292,11 +310,11 @@ function renderAlerts() {
   else $("events").replaceChildren(...device.history.map(event => {
     const row = elem("div",null,"entry"), link = elem("a",event.body);
     link.href = event.url.startsWith("/?interval=") ? event.url : "#overview";
-    row.append(link,elem("small",when(event.time)+" · "+event.delivery)); return row;
+    row.append(link,elem("small",when(event.time)+" · "+event.delivery + (event.observation ? " · Bar "+when(event.observation) : ""))); return row;
   }));
 }
 function alertThreshold() {
-  const needsValue = ["threshold","percent","volatility"].includes($("alert-kind").value);
+  const needsValue = ["threshold","percent","percent_up","percent_down","volatility"].includes($("alert-kind").value);
   $("threshold-label").hidden = !needsValue;
   $("alert-value").required = needsValue;
 }
