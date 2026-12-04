@@ -15,6 +15,7 @@ import httpx
 from nifty.alerts import advance, allowed_endpoint, deliver, events
 from nifty.api import app
 from nifty.backtest import simulate
+from nifty.job import remote
 from nifty.market import Calendar, CSVProvider, IST, Store, parse
 from nifty.model import experiment, features, partitions
 from nifty.quant import block_means, diagnostics, quant_series
@@ -275,6 +276,14 @@ class WebTests(unittest.IsolatedAsyncioTestCase):
             self.assertTrue((root/icon["src"].lstrip("/")).read_bytes().startswith(b"\x89PNG"))
         self.assertIn("notificationclick",(root/"sw.js").read_text())
         self.assertTrue(any(route.name == "dashboard" for route in app.routes))
+
+    def test_publisher_identifies_itself_to_workers_dev(self):
+        with patch.dict(os.environ, {"WORKER_URL": "https://research.example.workers.dev", "JOB_TOKEN": "test"}):
+            with patch("nifty.job.build_opener") as build:
+                build.return_value.open.return_value.__enter__.return_value.read.return_value = b"{}"
+                self.assertEqual(remote("snapshot"), b"{}")
+                request = build.return_value.open.call_args.args[0]
+        self.assertEqual(request.get_header("User-agent"), "Nifty50QuantIntelligence-Scheduler/1.1")
 
     def test_workflow_and_secret_boundaries(self):
         config = Path("wrangler.example.toml").read_text()

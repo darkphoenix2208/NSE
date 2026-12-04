@@ -22,7 +22,7 @@ BROWSER_URL=http://127.0.0.1:3000 python tests/browser_smoke.py
 ```
 
 ## Deployment-readiness follow-up
-Latest result: 24 Python tests and 3 Worker unit tests passed.
+Latest result: 25 Python tests and 3 Worker unit tests passed.
 
 - Wrangler 4.171.0 completed a deployment dry run with static assets, KV, and rate-limit bindings. It did not create any remote resources.
 - A local Wrangler integration ran the scheduler twice against actual local KV. It verified private API access, SQLite restoration, snapshot updates, and a directional percentage alert in the in-app history. Test candles were fixtures.

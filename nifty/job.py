@@ -25,7 +25,8 @@ def remote(path, *, data=None, missing=None):
     if not base.startswith("https://"):
         raise ValueError("WORKER_URL requires HTTPS")
     request = Request(base + "/internal/" + path, data=data,
-                      headers={"Authorization": "Bearer " + os.environ["JOB_TOKEN"]},
+                      headers={"Authorization": "Bearer " + os.environ["JOB_TOKEN"],
+                               "User-Agent": "Nifty50QuantIntelligence-Scheduler/1.1"},
                       method="PUT" if data is not None else "GET")
     try:
         with build_opener(NoRedirect()).open(request, timeout=40) as reply:
