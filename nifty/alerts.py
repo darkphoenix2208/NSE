@@ -9,9 +9,14 @@ PUSH_HOSTS = {"fcm.googleapis.com", "updates.push.services.mozilla.com",
 
 
 def allowed_endpoint(endpoint):
-    url = urlsplit(endpoint)
+    if not isinstance(endpoint, str) or len(endpoint) > 2048 or endpoint != endpoint.strip():
+        return False
+    try:
+        url = urlsplit(endpoint)
+    except ValueError:
+        return False
     return (url.scheme == "https" and url.hostname in PUSH_HOSTS and url.netloc == url.hostname
-            and len(endpoint) <= 2048 and bool(url.path.strip("/")) and not url.fragment)
+            and bool(url.path.strip("/")) and not url.fragment)
 
 
 def events(old, new, rule):
@@ -119,8 +124,10 @@ def deliver(subscription, event):
     import os
     if not os.environ.get("VAPID_PRIVATE_KEY"):
         return "in-app"
-    if not allowed_endpoint(subscription["endpoint"]):
+    if not allowed_endpoint(subscription.get("endpoint")):
         return "failed"
+    if not os.environ.get("VAPID_SUBJECT"):
+        return "in-app"
     from pywebpush import WebPushException, webpush
     from requests import Session
 

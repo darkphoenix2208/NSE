@@ -51,11 +51,12 @@ export function settings(raw) {
   let subscription = null;
   if (raw.subscription) {
     const {endpoint, keys} = raw.subscription;
+    if (typeof endpoint !== "string" || endpoint !== endpoint.trim()) throw Error("Invalid push endpoint");
     const url = new URL(endpoint);
     if (url.protocol !== "https:" || !hosts.has(url.host) || url.username || url.password || url.hash ||
-        url.pathname === "/" || endpoint.length > 2048 || !/^[A-Za-z0-9_-]{87}$/.test(keys?.p256dh) ||
+        !url.pathname.replaceAll("/", "") || url.href.length > 2048 || endpoint.length > 2048 || !/^[A-Za-z0-9_-]{87}$/.test(keys?.p256dh) ||
         !/^[A-Za-z0-9_-]{22}$/.test(keys?.auth)) throw Error("Unsupported push subscription");
-    subscription = {endpoint, keys: {p256dh: keys.p256dh, auth: keys.auth}};
+    subscription = {endpoint: url.href, keys: {p256dh: keys.p256dh, auth: keys.auth}};
   }
   return {rules, subscription};
 }

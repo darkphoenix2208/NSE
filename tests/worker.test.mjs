@@ -62,3 +62,12 @@ test("push destinations are restricted and rate limiting happens before reads", 
     "https://fcm.googleapis.com/fcm/send/a");
   assert.equal((await call(environment(false),"/api/snapshot",token)).status,429);
 });
+
+test("stored endpoints are canonical strings for the Python delivery job", () => {
+  const keys = {p256dh:"a".repeat(87), auth:"b".repeat(22)};
+  const validate = endpoint => settings({...sample, subscription:{endpoint, keys}}).subscription.endpoint;
+  for (const value of [["https://fcm.googleapis.com/a"], "https://fcm.googleapis.com///", "https://["]) {
+    assert.throws(() => validate(value));
+  }
+  assert.equal(validate("https://FCM.GOOGLEAPIS.COM:443/a"), "https://fcm.googleapis.com/a");
+});

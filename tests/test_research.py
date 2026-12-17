@@ -225,6 +225,17 @@ class AlertTests(unittest.TestCase):
         self.assertFalse(allowed_endpoint("https://fcm.googleapis.com@localhost/a"))
         self.assertFalse(allowed_endpoint("http://fcm.googleapis.com/a"))
 
+    def test_bad_subscription_does_not_abort_scheduled_job(self):
+        with patch.dict(os.environ, {"VAPID_PRIVATE_KEY": "fixture"}):
+            for endpoint in (None, [], "https://[", "https://fcm.googleapis.com///"):
+                self.assertFalse(allowed_endpoint(endpoint))
+                self.assertEqual(deliver({"endpoint": endpoint}, {}), "failed")
+            self.assertEqual(deliver({}, {}), "failed")
+
+    def test_partial_vapid_config_keeps_in_app_notification(self):
+        with patch.dict(os.environ, {"VAPID_PRIVATE_KEY": "fixture"}, clear=True):
+            self.assertEqual(deliver({"endpoint": "https://fcm.googleapis.com/a"}, {}), "in-app")
+
     @unittest.skipUnless(importlib.util.find_spec("pywebpush"), "Web Push dependency not installed")
     def test_push_adapter_classifies_provider_responses(self):
         from pywebpush import WebPushException
